@@ -1,0 +1,80 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #18181b;
+  color: #efeff1;
+}
+
+body {
+  width: 290px;
+  margin: 0;
+}
+
+main {
+  padding: 16px;
+}
+
+h1 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #27272b;
+  cursor: pointer;
+}
+
+.toggle-row + .toggle-row {
+  margin-top: 8px;
+}
+
+.order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #27272b;
+}
+
+.order-row span {
+  display: grid;
+  gap: 4px;
+}
+
+select {
+  max-width: 125px;
+  padding: 6px;
+  border: 1px solid #55555b;
+  border-radius: 5px;
+  background: #18181b;
+  color: #efeff1;
+}
+
+.toggle-row span {
+  display: grid;
+  gap: 4px;
+}
+
+.toggle-row small,
+#status {
+  color: #adadb8;
+  font-size: 12px;
+}
+
+input {
+  accent-color: #9147ff;
+}
+
+#status {
+  min-height: 17px;
+  margin: 12px 0 0;
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Twitch Live Following Only</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <h1>Twitch sidebar</h1>
+      <label class="toggle-row" for="enabled">
+        <span>
+          <strong>Show live channels only</strong>
+          <small>Hide followed channels that are offline</small>
+        </span>
+        <input id="enabled" type="checkbox">
+      </label>
+      <label class="toggle-row" for="grouped">
+        <span>
+          <strong>Group by category</strong>
+          <small>Collect live channels under their game or category</small>
+        </span>
+        <input id="grouped" type="checkbox">
+      </label>
+      <label class="order-row" for="sort-mode">
+        <span>
+          <strong>Category order</strong>
+          <small>Drag categories in custom mode</small>
+        </span>
+        <select id="sort-mode">
+          <option value="custom">Custom</option>
+          <option value="alphabetical">Alphabetical (A–Z)</option>
+        </select>
+      </label>
+      <p id="status" role="status"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
