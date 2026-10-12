@@ -87,9 +87,12 @@
     return category || 'Other / No category';
   }
 
+  function channelLink(card) {
+    return card.matches('a[href]') ? card : card.querySelector('a[href]');
+  }
+
   function channelHref(card) {
-    const link = card.matches('a[href]') ? card : card.querySelector('a[href]');
-    return link?.getAttribute('href') || '';
+    return channelLink(card)?.getAttribute('href') || '';
   }
 
   function channelLogin(card) {
@@ -463,8 +466,17 @@
 
         items.forEach((card) => {
           const copy = card.cloneNode(true);
+          const sourceLink = channelLink(card);
           copy.classList.remove(HIDDEN_CLASS, SOURCE_HIDDEN_CLASS);
           copy.classList.add('tlf-grouped-card');
+          copy.addEventListener('click', (event) => {
+            const clickedLink = event.target instanceof Element ? event.target.closest('a[href]') : null;
+            if (!sourceLink || !clickedLink || !copy.contains(clickedLink)) return;
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            event.stopPropagation();
+            sourceLink.click();
+          }, true);
           copy.querySelectorAll(`.${HIDDEN_CLASS}, .${SOURCE_HIDDEN_CLASS}`).forEach((el) => {
             el.classList.remove(HIDDEN_CLASS, SOURCE_HIDDEN_CLASS);
           });
