@@ -7,6 +7,7 @@ Twitch-wide viewers, not just viewers watching followed channels. Recommended
 channels stay in Twitch's original section.
 Within each category, followed channels are ordered by their displayed live
 viewer count, highest first; cards without a readable count appear at the end.
+Hover a grouped channel row to see its current stream title.
 
 ## Install in Chromium
 

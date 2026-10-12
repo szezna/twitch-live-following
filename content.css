@@ -10,6 +10,27 @@
   width: 100%;
 }
 
+.tlf-stream-title-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border: 1px solid #3f3f46;
+  border-radius: 4px;
+  background: #18181b;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 35%);
+  color: #efeff1;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.tlf-stream-title-tooltip[hidden] {
+  display: none;
+}
+
 .tlf-category-group {
   padding: 8px 0;
 }

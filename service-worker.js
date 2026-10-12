@@ -20,6 +20,16 @@ const STREAM_VIEWER_COUNT_QUERY = `
     }
   }
 `;
+const STREAM_TITLE_QUERY = `
+  query FollowedStreamTitles($logins: [String!]!) {
+    users(logins: $logins) {
+      login
+      stream {
+        title
+      }
+    }
+  }
+`;
 
 const categoryTotalsCache = new Map();
 const streamViewerCountsCache = new Map();
@@ -59,12 +69,14 @@ async function getCategoryViewerTotal(name) {
 
 async function getStreamViewerCounts(logins) {
   const now = Date.now();
-  const result = {};
+  const viewerCounts = {};
+  const streamTitles = {};
   const missing = [];
   for (const login of logins) {
     const cached = streamViewerCountsCache.get(login);
     if (cached && now - cached.loadedAt < STREAM_VIEWER_COUNT_TTL_MS) {
-      result[login] = cached.viewersCount;
+      viewerCounts[login] = cached.viewersCount;
+      streamTitles[login] = cached.title || '';
     } else {
       missing.push(login);
     }
@@ -72,16 +84,28 @@ async function getStreamViewerCounts(logins) {
 
   for (let offset = 0; offset < missing.length; offset += 100) {
     const batch = missing.slice(offset, offset + 100);
-    const data = await queryTwitch(STREAM_VIEWER_COUNT_QUERY, { logins: batch });
+    const [countResult, titleResult] = await Promise.allSettled([
+      queryTwitch(STREAM_VIEWER_COUNT_QUERY, { logins: batch }),
+      queryTwitch(STREAM_TITLE_QUERY, { logins: batch }),
+    ]);
+    if (countResult.status === 'rejected') throw countResult.reason;
+    const data = countResult.value;
     const byLogin = new Map((data?.users || []).map((user) => [user.login.toLowerCase(), user]));
+    const titlesByLogin = titleResult.status === 'fulfilled'
+      ? new Map((titleResult.value?.users || []).map((user) => [user.login.toLowerCase(), user.stream?.title]))
+      : new Map();
     batch.forEach((login) => {
-      const count = byLogin.get(login)?.stream?.viewersCount;
+      const stream = byLogin.get(login)?.stream;
+      const count = stream?.viewersCount;
       const viewersCount = Number.isFinite(Number(count)) ? Number(count) : null;
-      streamViewerCountsCache.set(login, { viewersCount, loadedAt: Date.now() });
-      result[login] = viewersCount;
+      const titleValue = titlesByLogin.get(login);
+      const title = typeof titleValue === 'string' ? titleValue.trim() : '';
+      streamViewerCountsCache.set(login, { viewersCount, title, loadedAt: Date.now() });
+      viewerCounts[login] = viewersCount;
+      streamTitles[login] = title;
     });
   }
-  return result;
+  return { viewerCounts, streamTitles };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -97,8 +121,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .map((login) => login.toLowerCase()))].slice(0, 100)
       : [];
     getStreamViewerCounts(logins)
-      .then((viewerCounts) => sendResponse({ viewerCounts }))
-      .catch(() => sendResponse({ viewerCounts: {} }));
+      .then((counts) => sendResponse(counts))
+      .catch(() => sendResponse({ viewerCounts: {}, streamTitles: {} }));
     return true;
   }
 

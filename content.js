@@ -20,6 +20,7 @@
   const CATEGORY_ORDER_KEY = 'categoryOrder';
   const TOTALS_REFRESH_MS = 2 * 60 * 1000;
   const STREAM_COUNTS_REFRESH_MS = 60 * 1000;
+  const STREAM_TITLE_TOOLTIP_ID = 'tlf-stream-title-tooltip';
 
   let showLiveOnly = true;
   let groupByCategory = true;
@@ -34,6 +35,9 @@
   let viewerCountsRequestPending = false;
   const collapsedCategories = new Set();
   const categorySlugByName = new Map();
+  let streamTitleByLogin = new Map();
+  let activeStreamTitleTarget = null;
+  let titleTooltipGlobalHandlersReady = false;
 
   function getSidebar() {
     return document.querySelector(SIDEBAR_SELECTOR);
@@ -142,6 +146,73 @@
     return null;
   }
 
+  function getStreamTitle(card) {
+    const login = channelLogin(card);
+    return login ? streamTitleByLogin.get(login) || '' : '';
+  }
+
+  function hideStreamTitleTooltip() {
+    const tooltip = document.getElementById(STREAM_TITLE_TOOLTIP_ID);
+    if (tooltip) tooltip.hidden = true;
+    activeStreamTitleTarget?.removeAttribute('aria-describedby');
+    activeStreamTitleTarget = null;
+  }
+
+  function showStreamTitleTooltip(target, title) {
+    if (!title) {
+      hideStreamTitleTooltip();
+      return;
+    }
+
+    let tooltip = document.getElementById(STREAM_TITLE_TOOLTIP_ID);
+    if (!tooltip) {
+      tooltip = document.createElement('div');
+      tooltip.id = STREAM_TITLE_TOOLTIP_ID;
+      tooltip.className = 'tlf-stream-title-tooltip';
+      tooltip.setAttribute('role', 'tooltip');
+      tooltip.hidden = true;
+      document.body.appendChild(tooltip);
+    }
+
+    activeStreamTitleTarget?.removeAttribute('aria-describedby');
+    activeStreamTitleTarget = target;
+    target.setAttribute('aria-describedby', STREAM_TITLE_TOOLTIP_ID);
+    tooltip.textContent = title;
+    tooltip.hidden = false;
+
+    const bounds = target.getBoundingClientRect();
+    const tipBounds = tooltip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(bounds.right + 8, window.innerWidth - tipBounds.width - 8));
+    const top = Math.max(8, Math.min(bounds.top, window.innerHeight - tipBounds.height - 8));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+
+  function enableStreamTitleTooltips(root) {
+    if (root.dataset.titleTooltipHandlersReady) return;
+    root.dataset.titleTooltipHandlersReady = 'true';
+
+    root.addEventListener('pointerover', (event) => {
+      const card = event.target.closest('.tlf-grouped-card');
+      if (!card || !root.contains(card)) return;
+      if (event.relatedTarget instanceof Node && card.contains(event.relatedTarget)) return;
+      showStreamTitleTooltip(card, getStreamTitle(card));
+    });
+
+    root.addEventListener('pointerout', (event) => {
+      const card = event.target.closest('.tlf-grouped-card');
+      if (activeStreamTitleTarget && card === activeStreamTitleTarget && !card.contains(event.relatedTarget)) {
+        hideStreamTitleTooltip();
+      }
+    });
+    root.addEventListener('pointerleave', hideStreamTitleTooltip);
+    if (!titleTooltipGlobalHandlersReady) {
+      window.addEventListener('scroll', hideStreamTitleTooltip, true);
+      window.addEventListener('resize', hideStreamTitleTooltip);
+      titleTooltipGlobalHandlersReady = true;
+    }
+  }
+
   function refreshStreamViewerCounts(cards, force = false) {
     if (viewerCountsRequestPending) return;
     const logins = [...new Set(cards
@@ -161,6 +232,7 @@
       viewerCountsRequestPending = false;
       if (chrome.runtime.lastError || !response?.viewerCounts) return;
       viewerCountByLogin = new Map(Object.entries(response.viewerCounts));
+      streamTitleByLogin = new Map(Object.entries(response.streamTitles || {}));
       scheduleUpdate();
     });
   }
@@ -252,6 +324,7 @@
     if (root.parentElement !== section) section.appendChild(root);
     root.classList.toggle('tlf-sort-alphabetical', categorySortMode === 'alphabetical');
     enableCategoryDragging(root);
+    enableStreamTitleTooltips(root);
 
     const visibleCards = cards.filter((card) => !showLiveOnly || isLive(card));
     const groups = new Map();
@@ -276,7 +349,12 @@
       categorySortMode,
       categories.map((category) => [
         category,
-        groups.get(category).map((card) => [channelHref(card), card.textContent.trim(), getViewerCount(card)]),
+        groups.get(category).map((card) => [
+          channelHref(card),
+          card.textContent.trim(),
+          getViewerCount(card),
+          getStreamTitle(card),
+        ]),
       ]),
     ]);
     if (signature === lastSignature) return;
@@ -390,7 +468,14 @@
           copy.querySelectorAll(`.${HIDDEN_CLASS}, .${SOURCE_HIDDEN_CLASS}`).forEach((el) => {
             el.classList.remove(HIDDEN_CLASS, SOURCE_HIDDEN_CLASS);
           });
+          const streamTitle = getStreamTitle(card);
+          let titleTarget = null;
+          if (streamTitle) {
+            titleTarget = copy;
+            titleTarget.setAttribute('title', streamTitle);
+          }
           streamsInner.appendChild(copy);
+          if (titleTarget?.matches(':hover')) showStreamTitleTooltip(titleTarget, streamTitle);
         });
         streams.appendChild(streamsInner);
         header.append(heading);
