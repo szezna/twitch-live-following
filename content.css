@@ -10,6 +10,14 @@
   width: 100%;
 }
 
+.tlf-refresh-time {
+  margin: 2px 0 4px;
+  padding: 2px 12px;
+  color: var(--color-text-alt-2, #adadb8);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
 .tlf-stream-title-tooltip {
   position: fixed;
   z-index: 2147483647;
@@ -29,6 +37,28 @@
 
 .tlf-stream-title-tooltip[hidden] {
   display: none;
+}
+
+.tlf-viewer-trend {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tlf-viewer-trend-up {
+  color: #00c853;
+}
+
+.tlf-viewer-trend-down {
+  color: #eb0400;
+}
+
+.tlf-viewer-trend-steady {
+  color: var(--color-text-alt-2, #adadb8);
 }
 
 .tlf-category-group {

@@ -16,14 +16,19 @@
   const ROOT_ID = 'tlf-category-groups';
   const LIVE_ONLY_KEY = 'showLiveOnly';
   const GROUPING_KEY = 'groupByCategory';
+  const VIEWER_TRENDS_KEY = 'showViewerTrends';
   const SORT_MODE_KEY = 'categorySortMode';
   const CATEGORY_ORDER_KEY = 'categoryOrder';
+  const REFRESH_TIME_KEY = 'showSidebarRefreshTime';
+  const LIVE_ALERTS_FOLLOWED_LOGINS_TYPE = 'syncLiveAlertFollowedLogins';
   const TOTALS_REFRESH_MS = 2 * 60 * 1000;
   const STREAM_COUNTS_REFRESH_MS = 60 * 1000;
   const STREAM_TITLE_TOOLTIP_ID = 'tlf-stream-title-tooltip';
 
   let showLiveOnly = true;
   let groupByCategory = true;
+  let showViewerTrends = true;
+  let showSidebarRefreshTime = true;
   let categorySortMode = 'custom';
   let categoryOrder = [];
   let scheduled = false;
@@ -31,8 +36,12 @@
   let draggedCategory = null;
   let suppressToggleUntil = 0;
   let viewerCountByLogin = new Map();
+  let viewerTrendByLogin = new Map();
   let lastRequestedLoginsSignature = '';
+  let lastSyncedFollowedLoginsSignature = null;
+  let emptyFollowedLoginsSyncTimer = 0;
   let viewerCountsRequestPending = false;
+  let sidebarLastRefreshedAt = null;
   const collapsedCategories = new Set();
   const categorySlugByName = new Map();
   let streamTitleByLogin = new Map();
@@ -100,6 +109,33 @@
     return match ? match[1].toLowerCase() : null;
   }
 
+  function syncFollowedLogins(cards) {
+    const logins = [...new Set(cards.map(channelLogin).filter(Boolean))].sort();
+    const signature = logins.join(',');
+    const send = () => {
+      lastSyncedFollowedLoginsSignature = signature;
+      chrome.runtime.sendMessage({ type: LIVE_ALERTS_FOLLOWED_LOGINS_TYPE, logins }, () => {
+        void chrome.runtime.lastError;
+      });
+    };
+
+    if (!logins.length) {
+      if (signature === lastSyncedFollowedLoginsSignature || emptyFollowedLoginsSyncTimer) return;
+      emptyFollowedLoginsSyncTimer = window.setTimeout(() => {
+        emptyFollowedLoginsSyncTimer = 0;
+        send();
+      }, 2500);
+      return;
+    }
+
+    if (emptyFollowedLoginsSyncTimer) {
+      window.clearTimeout(emptyFollowedLoginsSyncTimer);
+      emptyFollowedLoginsSyncTimer = 0;
+    }
+    if (signature === lastSyncedFollowedLoginsSignature) return;
+    send();
+  }
+
   function parseViewerCount(text) {
     const match = text.replace(/\u00a0/g, ' ').match(
       /(\d[\d.,]*)(?:\s*([kmb]))?\s*(?:viewers?|watching)\b/i
@@ -149,9 +185,53 @@
     return null;
   }
 
+  function getViewerTrend(card) {
+    if (!showViewerTrends) return null;
+    const login = channelLogin(card);
+    return login ? viewerTrendByLogin.get(login) || null : null;
+  }
+
   function getStreamTitle(card) {
     const login = channelLogin(card);
     return login ? streamTitleByLogin.get(login) || '' : '';
+  }
+
+  function formatRefreshAge(timestamp) {
+    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+    if (elapsedSeconds < 10) return 'Last refreshed just now';
+    if (elapsedSeconds < 60) return `Last refreshed ${elapsedSeconds}s ago`;
+    const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+    if (elapsedMinutes < 60) return `Last refreshed ${elapsedMinutes} min ago`;
+    const elapsedHours = Math.floor(elapsedMinutes / 60);
+    if (elapsedHours < 24) return `Last refreshed ${elapsedHours} hr ago`;
+    const elapsedDays = Math.floor(elapsedHours / 24);
+    return `Last refreshed ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} ago`;
+  }
+
+  function updateRefreshTimeLabel(root) {
+    let label = root.querySelector(':scope > .tlf-refresh-time');
+    if (!showSidebarRefreshTime) {
+      label?.remove();
+      return;
+    }
+    if (!label) {
+      label = document.createElement('div');
+      label.className = 'tlf-refresh-time';
+      root.prepend(label);
+    }
+    if (sidebarLastRefreshedAt === null) {
+      label.textContent = 'Waiting for first refresh';
+      label.removeAttribute('title');
+      return;
+    }
+    label.textContent = formatRefreshAge(sidebarLastRefreshedAt);
+    label.title = `Last refreshed ${new Date(sidebarLastRefreshedAt).toLocaleString()}`;
+  }
+
+  function markSidebarRefreshed() {
+    sidebarLastRefreshedAt = Date.now();
+    const root = document.getElementById(ROOT_ID);
+    if (root) updateRefreshTimeLabel(root);
   }
 
   function hideStreamTitleTooltip() {
@@ -234,8 +314,24 @@
     chrome.runtime.sendMessage({ type: 'getStreamViewerCounts', logins }, (response) => {
       viewerCountsRequestPending = false;
       if (chrome.runtime.lastError || !response?.viewerCounts) return;
-      viewerCountByLogin = new Map(Object.entries(response.viewerCounts));
+      const nextViewerCountByLogin = new Map(Object.entries(response.viewerCounts).map(([login, count]) => [
+        login,
+        Number.isFinite(count) ? count : null,
+      ]));
+      const nextViewerTrendByLogin = new Map();
+      nextViewerCountByLogin.forEach((count, login) => {
+        const previous = viewerCountByLogin.get(login);
+        if (!Number.isFinite(previous) || !Number.isFinite(count)) return;
+        const delta = count - previous;
+        nextViewerTrendByLogin.set(login, {
+          delta,
+          direction: delta > 0 ? 'up' : delta < 0 ? 'down' : 'steady',
+        });
+      });
+      viewerCountByLogin = nextViewerCountByLogin;
+      viewerTrendByLogin = nextViewerTrendByLogin;
       streamTitleByLogin = new Map(Object.entries(response.streamTitles || {}));
+      markSidebarRefreshed();
       scheduleUpdate();
     });
   }
@@ -328,6 +424,7 @@
     root.classList.toggle('tlf-sort-alphabetical', categorySortMode === 'alphabetical');
     enableCategoryDragging(root);
     enableStreamTitleTooltips(root);
+    updateRefreshTimeLabel(root);
 
     const visibleCards = cards.filter((card) => !showLiveOnly || isLive(card));
     const groups = new Map();
@@ -356,14 +453,17 @@
           channelHref(card),
           card.textContent.trim(),
           getViewerCount(card),
+          getViewerTrend(card),
           getStreamTitle(card),
         ]),
       ]),
     ]);
     if (signature === lastSignature) return;
     lastSignature = signature;
+    sidebarLastRefreshedAt = Date.now();
 
     root.replaceChildren();
+    updateRefreshTimeLabel(root);
     let groupIndex = 0;
     categories.forEach((category) => {
         const items = groups.get(category);
@@ -488,6 +588,26 @@
           }
           streamsInner.appendChild(copy);
           if (titleTarget?.matches(':hover')) showStreamTitleTooltip(titleTarget, streamTitle);
+          const trend = getViewerTrend(card);
+          if (trend) {
+            const badge = document.createElement('span');
+            badge.className = `tlf-viewer-trend tlf-viewer-trend-${trend.direction}`;
+            const arrow = trend.direction === 'up' ? '↑' : trend.direction === 'down' ? '↓' : '→';
+            const delta = trend.delta === 0 ? '' : ` ${Math.abs(trend.delta).toLocaleString()}`;
+            badge.textContent = `${arrow}${delta}`;
+            badge.setAttribute(
+              'aria-label',
+              trend.delta > 0
+                ? `Viewer count rose by ${trend.delta.toLocaleString()} since the last check`
+                : trend.delta < 0
+                  ? `Viewer count fell by ${Math.abs(trend.delta).toLocaleString()} since the last check`
+                  : 'Viewer count is unchanged since the last check'
+            );
+            const status = copy.querySelector(
+              '[data-a-target="side-nav-live-status"], .side-nav-card__live-status'
+            );
+            (status || channelLink(copy) || copy).appendChild(badge);
+          }
         });
         streams.appendChild(streamsInner);
         header.append(heading);
@@ -546,6 +666,8 @@
     }
 
     const cards = getCards(followedSection);
+    if (sidebarLastRefreshedAt === null) sidebarLastRefreshedAt = Date.now();
+    syncFollowedLogins(cards);
     refreshStreamViewerCounts(cards);
     cards.forEach((card) => {
       card.classList.toggle(HIDDEN_CLASS, showLiveOnly && !isLive(card));
@@ -569,11 +691,15 @@
   chrome.storage.sync.get({
     [LIVE_ONLY_KEY]: true,
     [GROUPING_KEY]: true,
+    [VIEWER_TRENDS_KEY]: true,
+    [REFRESH_TIME_KEY]: true,
     [SORT_MODE_KEY]: 'custom',
     [CATEGORY_ORDER_KEY]: [],
   }, (settings) => {
     showLiveOnly = settings[LIVE_ONLY_KEY];
     groupByCategory = settings[GROUPING_KEY];
+    showViewerTrends = settings[VIEWER_TRENDS_KEY];
+    showSidebarRefreshTime = settings[REFRESH_TIME_KEY];
     categorySortMode = settings[SORT_MODE_KEY] === 'alphabetical' ? 'alphabetical' : 'custom';
     categoryOrder = Array.isArray(settings[CATEGORY_ORDER_KEY]) ? settings[CATEGORY_ORDER_KEY] : [];
     scheduleUpdate();
@@ -583,6 +709,8 @@
     if (area !== 'sync') return;
     if (changes[LIVE_ONLY_KEY]) showLiveOnly = changes[LIVE_ONLY_KEY].newValue;
     if (changes[GROUPING_KEY]) groupByCategory = changes[GROUPING_KEY].newValue;
+    if (changes[VIEWER_TRENDS_KEY]) showViewerTrends = changes[VIEWER_TRENDS_KEY].newValue;
+    if (changes[REFRESH_TIME_KEY]) showSidebarRefreshTime = changes[REFRESH_TIME_KEY].newValue;
     if (changes[SORT_MODE_KEY]) {
       categorySortMode = changes[SORT_MODE_KEY].newValue === 'alphabetical' ? 'alphabetical' : 'custom';
     }
@@ -602,4 +730,8 @@
     lastRequestedLoginsSignature = '';
     scheduleUpdate();
   }, STREAM_COUNTS_REFRESH_MS);
+  window.setInterval(() => {
+    const root = document.getElementById(ROOT_ID);
+    if (root) updateRefreshTimeLabel(root);
+  }, 15 * 1000);
 })();

@@ -7,6 +7,11 @@ Twitch-wide viewers, not just viewers watching followed channels. Recommended
 channels stay in Twitch's original section.
 Within each category, followed channels are ordered by their displayed live
 viewer count, highest first; cards without a readable count appear at the end.
+Each grouped row shows an up, down, or steady arrow with the viewer-count change
+since the previous check. Trends appear after a second count check and can be
+turned off in the extension popup.
+The grouped list can also show its last refresh time above the category groups;
+toggle it in the extension popup.
 Hover a grouped channel row to see its current stream title.
 
 ## Install in Chromium
@@ -22,7 +27,11 @@ chevron to collapse or expand that category's streamers. The collapse animation 
 reduced-motion setting. Choose **Custom** in the popup to drag category headers
 into your preferred order (or use Alt+Up/Down while a category header is focused); choose
 **Alphabetical (A–Z)** to sort them automatically. Category ordering and popup
-settings sync via Chromium extension storage.
+settings sync via Chromium extension storage. Enable **Live alerts** in the
+popup to receive a desktop notification when a followed streamer goes live.
+Open Twitch once after enabling alerts so the extension can sync your followed
+channels. Alerts are checked about once a minute while Chromium is running;
+click a notification to open the stream.
 
 ## Notes
 

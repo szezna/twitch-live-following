@@ -45,6 +45,12 @@ h1 {
   background: #27272b;
 }
 
+.help-text {
+  margin: 6px 4px 8px;
+  color: #adadb8;
+  font-size: 11px;
+}
+
 .order-row span {
   display: grid;
   gap: 4px;
